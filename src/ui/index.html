@@ -1,0 +1,446 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>LendGuard — Multi-Tenant Lending & Compliance Console</title>
+    <style>
+      :root {
+        --bg: #0b1020;
+        --panel: #141c33;
+        --border: #263154;
+        --text: #e6ecff;
+        --muted: #93a3c7;
+        --accent: #4f7cff;
+        --danger: #f05252;
+        --success: #22c55e;
+      }
+      * { box-sizing: border-box; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+      body { margin: 0; background: var(--bg); color: var(--text); padding: 24px; }
+      .container { max-width: 1100px; margin: 0 auto; }
+      .card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 20px; margin-bottom: 18px; }
+      h1, h2, h3 { margin-top: 0; }
+      .row { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; }
+      label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+      input, select {
+        background: #0d1428; border: 1px solid var(--border); color: var(--text);
+        padding: 8px 10px; border-radius: 6px; min-width: 180px;
+      }
+      button {
+        background: var(--accent); color: white; border: none; border-radius: 6px;
+        padding: 9px 14px; font-weight: 600; cursor: pointer;
+      }
+      button.secondary { background: #263154; }
+      button.danger { background: var(--danger); }
+      button:disabled { opacity: 0.45; cursor: not-allowed; }
+      table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 13px; }
+      th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--border); }
+      th { color: var(--muted); font-weight: 600; }
+      .badge { display: inline-block; padding: 3px 8px; border-radius: 999px; font-size: 12px; background: #223059; }
+      .status-banner { padding: 10px 14px; border-radius: 6px; margin-bottom: 12px; display: none; }
+      .status-banner.error { display: block; background: rgba(240, 82, 82, 0.16); border: 1px solid var(--danger); color: #fecaca; }
+      .status-banner.success { display: block; background: rgba(34, 197, 94, 0.14); border: 1px solid var(--success); color: #bbf7d0; }
+      .hidden { display: none !important; }
+      .topbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; }
+      pre { background: #090e1c; padding: 12px; border-radius: 6px; overflow: auto; font-size: 12px; max-height: 220px; }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <div class="topbar">
+        <div>
+          <h1 style="margin-bottom: 4px;">LendGuard Console</h1>
+          <span style="color: var(--muted); font-size: 13px;">Multi-Tenant Credit, PostgreSQL RLS & DPDP Compliance</span>
+        </div>
+        <div id="session-controls" class="hidden row" style="align-items: center;">
+          <span data-testid="user-badge" class="badge"></span>
+          <button id="refresh-session-btn" type="button" class="secondary">Refresh Token</button>
+          <button id="logout-btn" type="button" class="danger">Sign Out</button>
+        </div>
+      </div>
+
+      <div id="alert-banner" role="alert" class="status-banner"></div>
+
+      <!-- LOGIN VIEW -->
+      <section id="login-section" class="card" aria-label="Sign in">
+        <h2>Email OTP Sign In</h2>
+        <form id="otp-request-form" class="row" style="margin-bottom: 16px;">
+          <label>
+            Work Email
+            <input id="email-input" name="email" type="email" placeholder="admin@alphafund.in" required />
+          </label>
+          <button id="send-otp-btn" type="submit">Send OTP</button>
+        </form>
+
+        <form id="otp-verify-form" class="row hidden">
+          <label>
+            6-Digit OTP
+            <input id="otp-input" name="otp" type="text" inputmode="numeric" maxlength="6" placeholder="123456" required />
+          </label>
+          <button id="verify-otp-btn" type="submit">Verify & Sign In</button>
+        </form>
+      </section>
+
+      <!-- DASHBOARD VIEW -->
+      <section id="dashboard-section" class="hidden">
+        <div class="card">
+          <div class="topbar" style="margin-bottom: 10px;">
+            <h2 style="margin: 0;">Loan Portfolio</h2>
+            <div class="row">
+              <button id="reload-loans-btn" type="button" class="secondary">Reload Portfolio</button>
+              <button id="export-csv-btn" type="button">Export CSV</button>
+            </div>
+          </div>
+
+          <table aria-label="Loan portfolio table">
+            <thead>
+              <tr>
+                <th>Borrower</th>
+                <th>Email (DPDP)</th>
+                <th>Tax ID / PAN</th>
+                <th>Currency</th>
+                <th>Principal</th>
+                <th>Outstanding</th>
+                <th>Status</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="loans-tbody" data-testid="loans-tbody"></tbody>
+          </table>
+        </div>
+
+        <div id="create-loan-card" class="card">
+          <h3>Originate New Loan</h3>
+          <form id="create-loan-form" class="row">
+            <label>Borrower Name <input name="borrowerName" required /></label>
+            <label>Borrower Email <input name="borrowerEmail" type="email" required /></label>
+            <label>Borrower Phone <input name="borrowerPhone" value="+919800112233" required /></label>
+            <label>PAN / Tax ID <input name="borrowerPan" value="LMNOP4321Q" required /></label>
+            <label>
+              Currency
+              <select name="currency">
+                <option value="INR">INR</option>
+                <option value="AED">AED</option>
+                <option value="GBP">GBP</option>
+              </select>
+            </label>
+            <label>Principal (Minor Units) <input name="principalMinor" type="number" value="10000000" required /></label>
+            <label>Rate (bps) <input name="annualRateBps" type="number" value="1200" required /></label>
+            <label>Disbursed On <input name="disbursedOn" value="2026-03-01" required /></label>
+            <label>Due On <input name="dueOn" value="2026-09-01" required /></label>
+            <button id="create-loan-btn" type="submit">Create Loan</button>
+          </form>
+        </div>
+
+        <div id="repayment-card" class="card">
+          <h3>Record Repayment / Reversal</h3>
+          <form id="repayment-form" class="row">
+            <label>Loan ID <input id="repay-loan-id" name="loanId" required /></label>
+            <label>
+              Type
+              <select name="txType">
+                <option value="REPAYMENT">REPAYMENT</option>
+                <option value="REVERSAL">REVERSAL</option>
+              </select>
+            </label>
+            <label>Amount (Minor Units) <input name="amountMinor" type="number" value="2500000" required /></label>
+            <label>Effective Date <input name="effectiveDate" value="2026-04-01" required /></label>
+            <label>Reference <input name="reference" value="UTR-2026-0001" required /></label>
+            <button id="submit-repayment-btn" type="submit">Post Transaction</button>
+          </form>
+        </div>
+
+        <div id="export-preview-card" class="card hidden">
+          <h3>Last CSV Export Preview</h3>
+          <pre id="csv-preview" data-testid="csv-preview"></pre>
+        </div>
+      </section>
+    </div>
+
+    <script>
+      const STORAGE_KEY = 'lendguard_session';
+      const alertBanner = document.getElementById('alert-banner');
+      const loginSection = document.getElementById('login-section');
+      const dashboardSection = document.getElementById('dashboard-section');
+      const sessionControls = document.getElementById('session-controls');
+      const userBadge = document.querySelector('[data-testid="user-badge"]');
+      const otpRequestForm = document.getElementById('otp-request-form');
+      const otpVerifyForm = document.getElementById('otp-verify-form');
+      const emailInput = document.getElementById('email-input');
+      const otpInput = document.getElementById('otp-input');
+      const loansTbody = document.getElementById('loans-tbody');
+      const createLoanCard = document.getElementById('create-loan-card');
+      const repaymentCard = document.getElementById('repayment-card');
+      const exportPreviewCard = document.getElementById('export-preview-card');
+      const csvPreview = document.getElementById('csv-preview');
+
+      let pendingEmail = '';
+
+      function showAlert(message, type = 'error') {
+        alertBanner.textContent = message;
+        alertBanner.className = `status-banner ${type}`;
+      }
+      function clearAlert() {
+        alertBanner.textContent = '';
+        alertBanner.className = 'status-banner';
+      }
+
+      function getSession() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          return raw ? JSON.parse(raw) : null;
+        } catch {
+          return null;
+        }
+      }
+      function setSession(session) {
+        if (session) localStorage.setItem(STORAGE_KEY, JSON.stringify(session));
+        else localStorage.removeItem(STORAGE_KEY);
+      }
+
+      function formatMoney(minor, currency) {
+        return `${currency} ${(minor / 100).toFixed(2)}`;
+      }
+
+      async function apiFetch(path, options = {}) {
+        const session = getSession();
+        const headers = Object.assign({ 'Content-Type': 'application/json' }, options.headers || {});
+        if (session && session.accessToken) {
+          headers['Authorization'] = `Bearer ${session.accessToken}`;
+        }
+        const res = await fetch(path, Object.assign({}, options, { headers }));
+        if (res.status === 401 && session && session.refreshToken && !options._retried) {
+          const refreshed = await tryRefreshSession();
+          if (refreshed) {
+            return apiFetch(path, Object.assign({}, options, { _retried: true }));
+          }
+          handleSessionExpired('Your session has expired. Please sign in again.');
+        }
+        return res;
+      }
+
+      async function tryRefreshSession() {
+        const session = getSession();
+        if (!session || !session.refreshToken) return false;
+        const res = await fetch('/api/auth/refresh', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ refreshToken: session.refreshToken })
+        });
+        if (!res.ok) return false;
+        const data = await res.json();
+        setSession(data);
+        return true;
+      }
+
+      function handleSessionExpired(message) {
+        setSession(null);
+        renderView();
+        if (message) showAlert(message, 'error');
+      }
+
+      function renderView() {
+        const session = getSession();
+        if (!session) {
+          loginSection.classList.remove('hidden');
+          dashboardSection.classList.add('hidden');
+          sessionControls.classList.add('hidden');
+          exportPreviewCard.classList.add('hidden');
+          return;
+        }
+        loginSection.classList.add('hidden');
+        dashboardSection.classList.remove('hidden');
+        sessionControls.classList.remove('hidden');
+        userBadge.textContent = `${session.user.email} (${session.user.role})`;
+        const canWrite = session.user.role === 'admin' || session.user.role === 'analyst';
+        createLoanCard.classList.toggle('hidden', !canWrite);
+        repaymentCard.classList.toggle('hidden', !canWrite);
+      }
+
+      async function loadLoans() {
+        const res = await apiFetch('/api/loans', { method: 'GET' });
+        if (!res.ok) {
+          if (res.status !== 401) {
+            const err = await res.json().catch(() => ({ error: 'Failed to load loans' }));
+            showAlert(err.error || 'Failed to load loans', 'error');
+          }
+          return;
+        }
+        const data = await res.json();
+        loansTbody.innerHTML = '';
+        for (const loan of data.loans) {
+          const tr = document.createElement('tr');
+          tr.setAttribute('data-testid', `loan-row-${loan.id}`);
+          tr.innerHTML = `
+            <td>${loan.borrowerName}</td>
+            <td data-testid="loan-email">${loan.borrowerEmail}</td>
+            <td data-testid="loan-pan">${loan.borrowerPan}</td>
+            <td>${loan.currency}</td>
+            <td>${formatMoney(loan.principalMinor, loan.currency)}</td>
+            <td data-testid="loan-outstanding">${formatMoney(loan.outstandingBalanceMinor, loan.currency)}</td>
+            <td data-testid="loan-status">${loan.status}</td>
+            <td><button type="button" class="secondary select-loan-btn" data-id="${loan.id}">Select</button></td>
+          `;
+          loansTbody.appendChild(tr);
+        }
+        document.querySelectorAll('.select-loan-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            document.getElementById('repay-loan-id').value = btn.getAttribute('data-id');
+          });
+        });
+      }
+
+      otpRequestForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        clearAlert();
+        pendingEmail = emailInput.value.trim();
+        const res = await fetch('/api/auth/otp/request', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: pendingEmail })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          showAlert(data.error || 'Could not request OTP', 'error');
+          return;
+        }
+        otpVerifyForm.classList.remove('hidden');
+        showAlert('OTP sent to your registered email.', 'success');
+      });
+
+      otpVerifyForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        clearAlert();
+        const res = await fetch('/api/auth/otp/verify', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: pendingEmail, otp: otpInput.value.trim() })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          showAlert(data.error || 'Invalid OTP', 'error');
+          return;
+        }
+        setSession(data);
+        otpInput.value = '';
+        otpVerifyForm.classList.add('hidden');
+        renderView();
+        await loadLoans();
+        showAlert('Signed in successfully.', 'success');
+      });
+
+      document.getElementById('logout-btn').addEventListener('click', async () => {
+        const session = getSession();
+        if (session) {
+          await fetch('/api/auth/logout', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${session.accessToken}`
+            },
+            body: JSON.stringify({ refreshToken: session.refreshToken })
+          }).catch(() => {});
+        }
+        handleSessionExpired('Signed out.');
+      });
+
+      document.getElementById('refresh-session-btn').addEventListener('click', async () => {
+        clearAlert();
+        const ok = await tryRefreshSession();
+        if (ok) showAlert('Session token rotated successfully.', 'success');
+        else handleSessionExpired('Session refresh failed. Please sign in again.');
+      });
+
+      document.getElementById('reload-loans-btn').addEventListener('click', async () => {
+        clearAlert();
+        await loadLoans();
+      });
+
+      document.getElementById('export-csv-btn').addEventListener('click', async () => {
+        clearAlert();
+        const session = getSession();
+        const limit = session && session.user.role === 'analyst' ? 2 : 10;
+        const res = await apiFetch(`/api/loans/export.csv?limit=${limit}`, { method: 'GET' });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({ error: 'Export blocked by DLP policy' }));
+          showAlert(err.error || 'Export blocked', 'error');
+          return;
+        }
+        const csv = await res.text();
+        csvPreview.textContent = csv;
+        exportPreviewCard.classList.remove('hidden');
+        showAlert('CSV exported and logged to immutable audit trail.', 'success');
+      });
+
+      document.getElementById('create-loan-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        clearAlert();
+        const fd = new FormData(e.target);
+        const payload = {
+          borrowerName: String(fd.get('borrowerName')),
+          borrowerEmail: String(fd.get('borrowerEmail')),
+          borrowerPhone: String(fd.get('borrowerPhone')),
+          borrowerPan: String(fd.get('borrowerPan')),
+          currency: String(fd.get('currency')),
+          principalMinor: Number(fd.get('principalMinor')),
+          annualRateBps: Number(fd.get('annualRateBps')),
+          disbursedOn: String(fd.get('disbursedOn')),
+          dueOn: String(fd.get('dueOn'))
+        };
+        const res = await apiFetch('/api/loans', {
+          method: 'POST',
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          showAlert(data.error || 'Failed to create loan', 'error');
+          return;
+        }
+        e.target.reset();
+        await loadLoans();
+        showAlert(`Loan created for ${data.loan.borrowerName}.`, 'success');
+      });
+
+      document.getElementById('repayment-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        clearAlert();
+        const fd = new FormData(e.target);
+        const loanId = String(fd.get('loanId')).trim();
+        const payload = {
+          txType: String(fd.get('txType')),
+          amountMinor: Number(fd.get('amountMinor')),
+          effectiveDate: String(fd.get('effectiveDate')),
+          reference: String(fd.get('reference'))
+        };
+        const res = await apiFetch(`/api/loans/${loanId}/transactions`, {
+          method: 'POST',
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          showAlert(data.error || 'Transaction rejected', 'error');
+          return;
+        }
+        await loadLoans();
+        showAlert(`${payload.txType} posted. Outstanding: ${formatMoney(data.ledger.outstandingBalanceMinor, data.ledger.currency)}`, 'success');
+      });
+
+      // Multi-tab session synchronization: sign out immediately if another tab clears session
+      window.addEventListener('storage', (event) => {
+        if (event.key === STORAGE_KEY && !event.newValue) {
+          renderView();
+          showAlert('Signed out from another browser tab.', 'error');
+        }
+      });
+
+      // Initial hydration
+      (async () => {
+        renderView();
+        if (getSession()) {
+          const me = await apiFetch('/api/auth/me', { method: 'GET' });
+          if (me.ok) await loadLoans();
+        }
+      })();
+    </script>
+  </body>
+</html>

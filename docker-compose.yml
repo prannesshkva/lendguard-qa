@@ -1,0 +1,15 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: lendguard-postgres
+    environment:
+      POSTGRES_USER: lendguard_owner
+      POSTGRES_PASSWORD: lendguard_dev_password
+      POSTGRES_DB: lendguard
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lendguard_owner -d lendguard"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
